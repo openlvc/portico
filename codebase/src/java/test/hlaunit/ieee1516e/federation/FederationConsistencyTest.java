@@ -194,6 +194,52 @@ public class FederationConsistencyTest extends Abstract1516eTest
 		}
 	}
 
+	////////////////////////////////////////////////////////////////////////////////////////////
+	// Publication/Subscription Consistency Tests //////////////////////////////////////////////
+	////////////////////////////////////////////////////////////////////////////////////////////
+	/**
+	 * Publications and subscriptions made by a federate must survive another federate joining
+	 * later on. With the JGroups binding, a join causes the coordinator to send out an updated
+	 * manifest, and every other federate replaces its local FOM with the one in that manifest.
+	 * Interests recorded against the old FOM must still be found after that.
+	 */
+	@Test
+	public void testPubSubSurvivesLaterJoin()
+	{
+		// 1. Create and join with two federates. The default federate is the first one in
+		//    the channel, so the second federate is the one that receives manifest updates
+		defaultFederate.quickCreate();
+		defaultFederate.quickJoin();
+		secondFederate.quickJoin();
+
+		// 2. Publish/subscribe in both directions before anyone else joins
+		secondFederate.quickPublish( "InteractionRoot.X" );
+		secondFederate.quickPublish( "ObjectRoot.A", "aa" );
+		secondFederate.quickSubscribe( "InteractionRoot.X.Y" );
+		defaultFederate.quickPublish( "InteractionRoot.X.Y" );
+		defaultFederate.quickSubscribe( "InteractionRoot.X" );
+		defaultFederate.quickSubscribe( "ObjectRoot.A", "aa" );
+
+		// 3. Have a third federate join, which pushes an updated manifest out
+		thirdFederate.quickJoin();
+
+		// 4. Make sure the publications of the second federate are still known
+		int xHandle = secondFederate.quickICHandle( "InteractionRoot.X" );
+		secondFederate.quickSend( "InteractionRoot.X" );
+		defaultFederate.fedamb.waitForROInteraction( xHandle );
+
+		int oHandle = secondFederate.quickRegister( "ObjectRoot.A" );
+		defaultFederate.fedamb.waitForDiscovery( oHandle );
+
+		// 5. Make sure the subscriptions of the second federate are still known
+		int yHandle = defaultFederate.quickICHandle( "InteractionRoot.X.Y" );
+		defaultFederate.quickSend( "InteractionRoot.X.Y" );
+		secondFederate.fedamb.waitForROInteraction( yHandle );
+
+		// clean up the object so that afterMethod() can resign without deleting objects
+		secondFederate.quickDelete( oHandle, "letag".getBytes() );
+	}
+
 	private Map<String,Set<String>> getObjectClassesToTest()
 	{
 		Map<String,Set<String>> map = new HashMap<>();

@@ -58,10 +58,12 @@ public class InterestManager implements SaveRestoreTarget
 	//                   INSTANCE VARIABLES
 	//----------------------------------------------------------
 	private LRCState state;
-	private Map<OCMetadata,OCInterest> pObjects;
-	private Map<OCMetadata,OCInterest> sObjects;
-	private Map<ICMetadata,ICInterest> pInteractions;
-	private Map<ICMetadata,ICInterest> sInteractions;
+	// keyed by class handle - the FOM can be replaced while joined (see
+	// LRCState.remoteJGroupsManifestReceivedHack()), so metadata instances aren't stable keys
+	private Map<Integer,OCInterest> pObjects;
+	private Map<Integer,OCInterest> sObjects;
+	private Map<Integer,ICInterest> pInteractions;
+	private Map<Integer,ICInterest> sInteractions;
 
 	//----------------------------------------------------------
 	//                      CONSTRUCTORS
@@ -70,10 +72,10 @@ public class InterestManager implements SaveRestoreTarget
 	public InterestManager( LRCState lrcState )
 	{
 		this.state = lrcState;
-		this.pObjects = new HashMap<OCMetadata,OCInterest>();
-		this.sObjects = new HashMap<OCMetadata,OCInterest>();
-		this.pInteractions = new HashMap<ICMetadata,ICInterest>();
-		this.sInteractions = new HashMap<ICMetadata,ICInterest>();
+		this.pObjects = new HashMap<Integer,OCInterest>();
+		this.sObjects = new HashMap<Integer,OCInterest>();
+		this.pInteractions = new HashMap<Integer,ICInterest>();
+		this.sInteractions = new HashMap<Integer,ICInterest>();
 	}
 
 	//----------------------------------------------------------
@@ -94,7 +96,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param clazz      The handle of the class this registration is for
 	 * @param attributes The set of attributes that are having an interest registered in
 	 */
-	private void register( Map<OCMetadata,OCInterest> map,
+	private void register( Map<Integer,OCInterest> map,
 	                       String action,
 	                       int federate,
 	                       int clazz,
@@ -133,7 +135,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param regionToken    Token for the region to associate with the registration. If you don't
 	 *                       want to both with DDM stuff, pass {@link PorticoConstants#NULL_HANDLE}
 	 */
-	private void register( Map<OCMetadata,OCInterest> map,
+	private void register( Map<Integer,OCInterest> map,
 	                       String action,
 	                       int federateHandle,
 	                       int classHandle,
@@ -187,11 +189,11 @@ public class InterestManager implements SaveRestoreTarget
 		///////////////////////////////////////////////////
 		// record the registration, augment if it exists //
 		///////////////////////////////////////////////////
-		OCInterest interest = map.get( objectClass );
+		OCInterest interest = map.get( objectClass.getHandle() );
 		if( interest == null )
 		{
 			interest = new OCInterest( objectClass );
-			map.put( objectClass, interest );
+			map.put( objectClass.getHandle(), interest );
 		}
 
 		interest.registerInterest( federateHandle, attributes, region /*null ok*/ );
@@ -209,7 +211,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param federateHandle The handle of the federate this unregistration is in reference to
 	 * @param classHandle    The handle of the class this unregistration is for
 	 */
-	private void unregister( Map<OCMetadata,OCInterest> map,
+	private void unregister( Map<Integer,OCInterest> map,
 	                         String action,
 	                         int federateHandle,
 	                         int classHandle )
@@ -241,7 +243,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param regionToken    Token for the region to associate with the registration. If you don't
 	 *                       want to both with DDM stuff, pass {@link PorticoConstants#NULL_HANDLE}
 	 */
-	private void unregister( Map<OCMetadata,OCInterest> map,
+	private void unregister( Map<Integer,OCInterest> map,
 	                         String action,
 	                         int federateHandle,
 	                         int classHandle,
@@ -265,7 +267,7 @@ public class InterestManager implements SaveRestoreTarget
 		if( objectClass == null )
 			throw new JObjectClassNotDefined( action + ": class not defined: " + classHandle );
 		
-		OCInterest interest = map.get( objectClass );
+		OCInterest interest = map.get( objectClass.getHandle() );
 		if( interest == null )
 			throw new NoRegistration( action+": federate has no pub/sub interest in "+classHandle );
 		
@@ -286,7 +288,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param classHandle The handle of the class this unregistration is for
 	 * @param attributes  The set of attributes that are having an interest registered in
 	 */
-	private void unregister( Map<OCMetadata,OCInterest> map,
+	private void unregister( Map<Integer,OCInterest> map,
 	                         String action,
 	                         int federate,
 	                         int classHandle,
@@ -322,7 +324,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param regionToken    Token for the region to associate with the registration. If you don't
 	 *                       want to both with DDM stuff, pass {@link PorticoConstants#NULL_HANDLE}
 	 */
-	private void unregister( Map<OCMetadata,OCInterest> map,
+	private void unregister( Map<Integer,OCInterest> map,
 	                         String action,
 	                         int federateHandle,
 	                         int classHandle,
@@ -350,7 +352,7 @@ public class InterestManager implements SaveRestoreTarget
 		if( objectClass == null )
 			throw new JObjectClassNotDefined( action+": class not defined: "+classHandle );
 		
-		OCInterest interest = map.get( objectClass );
+		OCInterest interest = map.get( objectClass.getHandle() );
 		if( interest == null )
 			throw new NoRegistration( action+": federate has no pub/sub interest in "+classHandle );
 		
@@ -361,7 +363,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * Get all the attributes that are currently registered by the identified federate handle. If
 	 * the class isn't registered by the federate, a {@link NoRegistration} is thrown.
 	 */
-	private Set<Integer> getRegisteredAttributes( Map<OCMetadata,OCInterest> map,
+	private Set<Integer> getRegisteredAttributes( Map<Integer,OCInterest> map,
 	                                              String action,
 	                                              int federateHandle,
 	                                              int classHandle )
@@ -373,7 +375,7 @@ public class InterestManager implements SaveRestoreTarget
 		if( objectClass == null )
 			throw new JObjectClassNotDefined( action+": object class not defined: "+classHandle );
 		
-		OCInterest interest = map.get( objectClass );
+		OCInterest interest = map.get( objectClass.getHandle() );
 		if( interest == null )
 			throw new NoRegistration( action+": federate has no pub/sub interest in "+classHandle );
 		
@@ -388,12 +390,12 @@ public class InterestManager implements SaveRestoreTarget
 	 * This method will check to see if the identified federate has registered an interest in the
 	 * given object class.
 	 */
-	private boolean isObjectClassRegistered( Map<OCMetadata,OCInterest> map,
+	private boolean isObjectClassRegistered( Map<Integer,OCInterest> map,
 	                                         int federateHandle,
 	                                         int classHandle )
 	{
 		// get the metadata for the object class so we can locate the interest
-		OCInterest interest = map.get( fom().getObjectClass(classHandle) );
+		OCInterest interest = map.get( classHandle );
 		if( interest == null )
 			return false;
 		else
@@ -405,13 +407,13 @@ public class InterestManager implements SaveRestoreTarget
 	 * attribute class. If the object or attribute classes can't be found, or the attribute
 	 * isn't registered, <code>false</code> is returned.
 	 */
-	private boolean isAttributeClassRegistered( Map<OCMetadata,OCInterest> map,
+	private boolean isAttributeClassRegistered( Map<Integer,OCInterest> map,
 	                                            int federateHandle,
 	                                            int classHandle,
 	                                            int attributeHandle )
 	{
 		// get the metadata for the object class so we can locate the interest
-		OCInterest interest = map.get( fom().getObjectClass(classHandle) );
+		OCInterest interest = map.get( classHandle );
 		if( interest == null )
 			return false;
 		else
@@ -431,7 +433,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param federateHandle The handle of the federate this registration is in reference to
 	 * @param classHandle    The handle of the class this registration is for
 	 */
-	private void register( Map<ICMetadata,ICInterest> map,
+	private void register( Map<Integer,ICInterest> map,
 	                       String action,
 	                       int federateHandle,
 	                       int classHandle )
@@ -468,7 +470,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param regionToken    Token for the region to associate with the registration. If you don't
 	 *                       want to both with DDM stuff, pass {@link PorticoConstants#NULL_HANDLE}
 	 */
-	private void register( Map<ICMetadata,ICInterest> map,
+	private void register( Map<Integer,ICInterest> map,
 	                       String action,
 	                       int federateHandle,
 	                       int classHandle,
@@ -501,11 +503,11 @@ public class InterestManager implements SaveRestoreTarget
 		}
 
 		// record the registration. if the interest already exists, augment it, if not, create it
-		ICInterest interest = map.get( interactionClass );
+		ICInterest interest = map.get( interactionClass.getHandle() );
 		if( interest == null )
 		{
 			interest = new ICInterest( interactionClass );
-			map.put( interactionClass, interest );
+			map.put( interactionClass.getHandle(), interest );
 		}
 		
 		interest.registerInterest( federateHandle, region );
@@ -517,7 +519,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * in the FOM, or the federate wasn't registered as having the interest, an exception will be
 	 * thrown.
 	 */
-	private void unregisterInteraction( Map<ICMetadata,ICInterest> map,
+	private void unregisterInteraction( Map<Integer,ICInterest> map,
 	                                    String action,
 	                                    int federateHandle,
 	                                    int classHandle )
@@ -553,7 +555,7 @@ public class InterestManager implements SaveRestoreTarget
 	 * @param regionToken    Token for the region to associate with the registration. If you don't
 	 *                       want to both with DDM stuff, pass {@link PorticoConstants#NULL_HANDLE}.
 	 */
-	private void unregisterInteraction( Map<ICMetadata,ICInterest> map,
+	private void unregisterInteraction( Map<Integer,ICInterest> map,
 	                                    String action,
 	                                    int federateHandle,
 	                                    int classHandle,
@@ -577,7 +579,7 @@ public class InterestManager implements SaveRestoreTarget
 		if( interactionClass == null )
 			throw new JInteractionClassNotDefined( action + ": class not defined: " + classHandle );
 		
-		ICInterest interest = map.get( interactionClass );
+		ICInterest interest = map.get( interactionClass.getHandle() );
 		if( interest == null )
 			throw new NoRegistration( action+": federate has no pub/sub interest in "+classHandle );
 		
@@ -590,12 +592,12 @@ public class InterestManager implements SaveRestoreTarget
 	 * This method will check to see if the identified federate has registered an interest in the
 	 * given interaction class.
 	 */
-	private boolean isInteractionClassRegistered( Map<ICMetadata,ICInterest> map,
+	private boolean isInteractionClassRegistered( Map<Integer,ICInterest> map,
 	                                              int federateHandle,
 	                                              int classHandle )
 	{
 		// get the metadata for the object class so we can locate the interest
-		ICInterest interest = map.get( fom().getInteractionClass(classHandle) );
+		ICInterest interest = map.get( classHandle );
 		if( interest == null )
 			return false;
 		else
@@ -830,7 +832,7 @@ public class InterestManager implements SaveRestoreTarget
 	public OCInterest getSubscribedInterest( int federateHandle, OCMetadata objectClass )
 		throws JObjectClassNotSubscribed
 	{
-		OCInterest interest = sObjects.get( objectClass );
+		OCInterest interest = sObjects.get( objectClass.getHandle() );
 		if( interest == null )
 			throw new JObjectClassNotSubscribed( "federate has no interest in "+objectClass );
 		
@@ -1133,7 +1135,7 @@ public class InterestManager implements SaveRestoreTarget
 		// until we run out of parents to check
 		while( true )
 		{
-			ICInterest interest = sInteractions.get( clazz );
+			ICInterest interest = sInteractions.get( clazz.getHandle() );
 			if( interest != null && interest.hasInterest(federateHandle) )
 				return interest;
 			
@@ -1169,13 +1171,37 @@ public class InterestManager implements SaveRestoreTarget
 		output.writeObject( sInteractions );
 	}
 
-	@SuppressWarnings("unchecked")
 	public void restoreFromStream( ObjectInput input ) throws Exception
 	{
-		this.pObjects      = (Map<OCMetadata,OCInterest>)input.readObject();
-		this.sObjects      = (Map<OCMetadata,OCInterest>)input.readObject();
-		this.pInteractions = (Map<ICMetadata,ICInterest>)input.readObject();
-		this.sInteractions = (Map<ICMetadata,ICInterest>)input.readObject();
+		this.pObjects      = toHandleKeyed( input.readObject() );
+		this.sObjects      = toHandleKeyed( input.readObject() );
+		this.pInteractions = toHandleKeyed( input.readObject() );
+		this.sInteractions = toHandleKeyed( input.readObject() );
+	}
+
+	/**
+	 * Saves written by earlier versions keyed the interest maps by {@link OCMetadata} or
+	 * {@link ICMetadata} rather than by class handle. Convert any such keys to their handle so
+	 * that those saves can still be restored.
+	 */
+	@SuppressWarnings("unchecked")
+	private <V> Map<Integer,V> toHandleKeyed( Object restored ) throws JRTIinternalError
+	{
+		Map<Integer,V> converted = new HashMap<Integer,V>();
+		for( Map.Entry<Object,V> entry : ((Map<Object,V>)restored).entrySet() )
+		{
+			Object key = entry.getKey();
+			if( key instanceof Integer )
+				converted.put( (Integer)key, entry.getValue() );
+			else if( key instanceof OCMetadata )
+				converted.put( ((OCMetadata)key).getHandle(), entry.getValue() );
+			else if( key instanceof ICMetadata )
+				converted.put( ((ICMetadata)key).getHandle(), entry.getValue() );
+			else
+				throw new JRTIinternalError( "unknown interest key type in restore: "+key );
+		}
+
+		return converted;
 	}
 
 	//----------------------------------------------------------
