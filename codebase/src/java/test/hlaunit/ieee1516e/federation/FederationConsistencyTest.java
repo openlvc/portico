@@ -14,6 +14,10 @@
  */
 package hlaunit.ieee1516e.federation;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -25,6 +29,10 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+
+import org.portico.impl.hla1516e.Rti1516eAmbassador;
+import org.portico.lrc.LRCState;
+import org.portico.lrc.model.ObjectModel;
 
 import hlaunit.ieee1516e.common.Abstract1516eTest;
 import hlaunit.ieee1516e.common.TestFederate;
@@ -198,13 +206,13 @@ public class FederationConsistencyTest extends Abstract1516eTest
 	// Publication/Subscription Consistency Tests //////////////////////////////////////////////
 	////////////////////////////////////////////////////////////////////////////////////////////
 	/**
-	 * Publications and subscriptions made by a federate must survive another federate joining
-	 * later on. With the JGroups binding, a join causes the coordinator to send out an updated
-	 * manifest, and every other federate replaces its local FOM with the one in that manifest.
-	 * Interests recorded against the old FOM must still be found after that.
+	 * Interaction publications and subscriptions made by a federate must survive another
+	 * federate joining later on. With the JGroups binding, a join causes the coordinator to send
+	 * out an updated manifest, and every other federate replaces its local FOM with the one in
+	 * that manifest. Interests recorded against the old FOM must still be found after that.
 	 */
 	@Test
-	public void testPubSubSurvivesLaterJoin()
+	public void testInteractionPubSubSurvivesLaterJoin()
 	{
 		// 1. Create and join with two federates. The default federate is the first one in
 		//    the channel, so the second federate is the one that receives manifest updates
@@ -214,30 +222,99 @@ public class FederationConsistencyTest extends Abstract1516eTest
 
 		// 2. Publish/subscribe in both directions before anyone else joins
 		secondFederate.quickPublish( "InteractionRoot.X" );
-		secondFederate.quickPublish( "ObjectRoot.A", "aa" );
 		secondFederate.quickSubscribe( "InteractionRoot.X.Y" );
 		defaultFederate.quickPublish( "InteractionRoot.X.Y" );
 		defaultFederate.quickSubscribe( "InteractionRoot.X" );
-		defaultFederate.quickSubscribe( "ObjectRoot.A", "aa" );
 
-		// 3. Have a third federate join, which pushes an updated manifest out
+		// 3. Have a third federate join, which pushes an updated manifest out. With the JGroups
+		//    binding the second federate replaces its FOM when that manifest arrives, but that
+		//    happens asynchronously and not at all with other bindings, so do it explicitly too
 		thirdFederate.quickJoin();
+		replaceFomWithCopy( secondFederate );
 
-		// 4. Make sure the publications of the second federate are still known
+		// 4. Make sure the publication of the second federate is still known
 		int xHandle = secondFederate.quickICHandle( "InteractionRoot.X" );
 		secondFederate.quickSend( "InteractionRoot.X" );
 		defaultFederate.fedamb.waitForROInteraction( xHandle );
 
-		int oHandle = secondFederate.quickRegister( "ObjectRoot.A" );
-		defaultFederate.fedamb.waitForDiscovery( oHandle );
-
-		// 5. Make sure the subscriptions of the second federate are still known
+		// 5. Make sure the subscription of the second federate is still known
 		int yHandle = defaultFederate.quickICHandle( "InteractionRoot.X.Y" );
 		defaultFederate.quickSend( "InteractionRoot.X.Y" );
 		secondFederate.fedamb.waitForROInteraction( yHandle );
+	}
 
-		// clean up the object so that afterMethod() can resign without deleting objects
-		secondFederate.quickDelete( oHandle, "letag".getBytes() );
+	/**
+	 * The same as {@link #testInteractionPubSubSurvivesLaterJoin()}, but for object class
+	 * publications and subscriptions: registration, discovery, updates and reflections must all
+	 * keep working for a federate whose FOM was replaced by a later join.
+	 */
+	@Test
+	public void testObjectPubSubSurvivesLaterJoin()
+	{
+		// 1. Create and join with two federates. The default federate is the first one in
+		//    the channel, so the second federate is the one that receives manifest updates
+		defaultFederate.quickCreate();
+		defaultFederate.quickJoin();
+		secondFederate.quickJoin();
+
+		// 2. Publish/subscribe in both directions before anyone else joins
+		secondFederate.quickPublish( "ObjectRoot.A", "aa", "ab" );
+		secondFederate.quickSubscribe( "ObjectRoot.A.B", "aa", "ba" );
+		defaultFederate.quickPublish( "ObjectRoot.A.B", "aa", "ba" );
+		defaultFederate.quickSubscribe( "ObjectRoot.A", "aa", "ab" );
+
+		// 3. Have a third federate join, which pushes an updated manifest out. With the JGroups
+		//    binding the second federate replaces its FOM when that manifest arrives, but that
+		//    happens asynchronously and not at all with other bindings, so do it explicitly too
+		thirdFederate.quickJoin();
+		replaceFomWithCopy( secondFederate );
+
+		// 4. Make sure the publication of the second federate is still known
+		int aHandle = secondFederate.quickRegister( "ObjectRoot.A" );
+		defaultFederate.fedamb.waitForDiscovery( aHandle );
+		secondFederate.quickReflect( aHandle, "aa", "ab" );
+		defaultFederate.fedamb.waitForROUpdate( aHandle );
+
+		// 5. Make sure the subscription of the second federate is still known
+		int bHandle = defaultFederate.quickRegister( "ObjectRoot.A.B" );
+		secondFederate.fedamb.waitForDiscovery( bHandle );
+		defaultFederate.quickReflect( bHandle, "aa", "ba" );
+		secondFederate.fedamb.waitForROUpdate( bHandle );
+
+		// clean up the objects so that afterMethod() can resign without deleting objects
+		secondFederate.quickDelete( aHandle, "letag".getBytes() );
+		defaultFederate.quickDelete( bHandle, "letag".getBytes() );
+	}
+
+	/**
+	 * Replace the FOM of the given federate with a deserialized copy of itself, the same way the
+	 * JGroups binding does when it receives an updated manifest. The copy has the same handles,
+	 * but none of its metadata instances are the ones the federate was using before.
+	 */
+	@SuppressWarnings("deprecation")
+	private void replaceFomWithCopy( TestFederate federate )
+	{
+		LRCState state = ((Rti1516eAmbassador)federate.rtiamb).getHelper().getState();
+		ObjectModel original = state.getFOM();
+		try
+		{
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			ObjectOutputStream output = new ObjectOutputStream( bytes );
+			output.writeObject( original );
+			output.close();
+
+			ObjectInputStream input =
+				new ObjectInputStream( new ByteArrayInputStream(bytes.toByteArray()) );
+			state.remoteJGroupsManifestReceivedHack( (ObjectModel)input.readObject() );
+			input.close();
+		}
+		catch( Exception e )
+		{
+			Assert.fail( "Exception while replacing the FOM of "+federate.federateName+
+			             ": "+e.getMessage(), e );
+		}
+
+		Assert.assertNotSame( state.getFOM(), original, "FOM was not replaced" );
 	}
 
 	private Map<String,Set<String>> getObjectClassesToTest()
